@@ -21,7 +21,7 @@ const opts = (...xs: [string, string][]) => xs.map(([value, label]) => ({ value,
 
 export const STATUS_STYLE: Record<string, string> = {
   // applications
-  planned: 'st-grey', preparing: 'st-blue', applied: 'st-violet', interview: 'st-amber', offer: 'st-green', accepted: 'st-green', rejected: 'st-red', withdrawn: 'st-grey',
+  planned: 'st-grey', preparing: 'st-amber', applied: 'st-green', review: 'st-blue', interview: 'st-violet', offer: 'st-green', accepted: 'st-green', rejected: 'st-red', withdrawn: 'st-grey',
   // reading
   'to-read': 'st-grey', reading: 'st-blue', done: 'st-green',
   // progress
@@ -32,7 +32,7 @@ export const STATUS_STYLE: Record<string, string> = {
   active: 'st-blue', dropped: 'st-grey', high: 'st-red', normal: 'st-blue', low: 'st-grey',
 };
 
-export const APP_STATUSES = opts(['planned', '🗓 Planned'], ['preparing', '✍️ Preparing'], ['applied', '📨 Applied'], ['interview', '🎤 Interview'], ['offer', '🎉 Offer'], ['accepted', '✅ Accepted'], ['rejected', '✖ Not selected'], ['withdrawn', '↩ Withdrawn']);
+export const APP_STATUSES = opts(['planned', '🗓 Planned'], ['preparing', '✍️ Preparing'], ['applied', '📨 Submitted'], ['review', '🧐 Submitted / Under review'], ['interview', '🎤 Interview'], ['offer', '🎉 Offer'], ['accepted', '✅ Accepted'], ['rejected', '✖ Not selected'], ['withdrawn', '↩ Withdrawn']);
 export const PAPER_STATUSES = opts(['idea', '💡 Idea'], ['drafting', '✍️ Drafting'], ['submitted', '📨 Submitted'], ['under-review', '🧐 Under review'], ['revision', '🔁 Revision'], ['accepted', '✅ Accepted'], ['published', '📗 Published']);
 
 export const KINDS: Record<string, KindUI> = {
@@ -147,20 +147,26 @@ export const KINDS: Record<string, KindUI> = {
     kind: 'applications', label: 'Applications', single: 'application', icon: '🧳', path: '/applications', titleField: 'position', dateField: 'deadline', statusField: 'status',
     blurb: 'Every postdoc / fellowship / faculty application: where it stands and what is due.',
     fields: [
-      { name: 'position', label: 'Position', type: 'text', required: true, wide: true, placeholder: 'e.g. Postdoctoral Fellow in Radio Cosmology' },
-      { name: 'institute', label: 'Institute', type: 'text' },
-      { name: 'country', label: 'Country / city', type: 'text' },
-      { name: 'contact', label: 'PI / contact', type: 'text' },
-      { name: 'funding', label: 'Fellowship / funding', type: 'text', placeholder: 'e.g. Marie Curie, group grant' },
+      // the order of the table, the export and the template
+      { name: 'institute', label: 'Institution', type: 'text' },
+      { name: 'position', label: 'Position / Fellowship', type: 'text', required: true, placeholder: 'e.g. Postdoctoral Fellow in Radio Cosmology' },
+      { name: 'country', label: 'Country', type: 'text' },
+      { name: 'region', label: 'Region', type: 'text', placeholder: 'e.g. UK / Europe' },
+      { name: 'deadline', label: 'Deadline / Date', type: 'date' },
+      { name: 'deadline_text', label: 'Or deadline in words', type: 'text', placeholder: 'e.g. Dec 2026, Rolling' },
+      { name: 'applied_on', label: 'Date Submitted / Updated', type: 'date' },
       { name: 'status', label: 'Status', type: 'choice', options: APP_STATUSES, default: 'planned' },
-      { name: 'deadline', label: 'Deadline', type: 'date' },
-      { name: 'applied_on', label: 'Applied on', type: 'date' },
-      { name: 'link', label: 'Link to the advert / portal', type: 'url', wide: true },
-      { name: 'documents', label: 'Documents needed', type: 'text', placeholder: 'CV, research statement, 3 letters', wide: true },
+      { name: 'status_text', label: 'Status in my own words', type: 'text', placeholder: 'e.g. Submitted / Complete' },
+      { name: 'ref', label: 'Ref. / App ID', type: 'text' },
+      { name: 'contact', label: 'Contact / PI', type: 'text' },
+      { name: 'source', label: 'Source', type: 'text', placeholder: 'e.g. Gmail, job board' },
+      { name: 'notes', label: 'Action / Notes', type: 'long', wide: true },
       { name: 'next_step', label: 'Next step', type: 'text', wide: true },
-      { name: 'notes', label: 'Notes', type: 'long', wide: true },
+      { name: 'link', label: 'Link', type: 'url', wide: true },
+      { name: 'funding', label: 'Funding', type: 'text', placeholder: 'e.g. 2 years, own grant' },
+      { name: 'documents', label: 'Documents', type: 'text', placeholder: 'CV, research statement, 3 letters' },
     ],
-    columns: ['position', 'institute', 'deadline', 'status'], filters: ['status'], empty: 'No applications yet. Add one or import your Excel sheet.',
+    columns: ['institute', 'position', 'country', 'region', 'deadline', 'applied_on', 'status', 'ref', 'contact', 'source', 'notes'], filters: ['status'], empty: 'No applications yet. Add one or import your Excel sheet.',
   },
 };
 
@@ -176,6 +182,9 @@ export const NAV: { path: string; icon: string; label: string }[] = [
   { path: '/goals', icon: '🎯', label: 'Goals' },
   { path: '/report', icon: '🗓', label: 'Monthly report' },
 ];
+
+/** An application's status as shown in the table and the export: the owner's own words, or the name of the stage. */
+export const appStatus = (r: any): string => r.status_text || optionLabel('applications', 'status', r.status).replace(/^\S+\s/, '');
 
 export const optionLabel = (kind: string, field: string, value: unknown) => {
   const f = KINDS[kind]?.fields.find((x) => x.name === field);

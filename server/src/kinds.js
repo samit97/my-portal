@@ -109,17 +109,22 @@ export const KINDS = {
     },
   },
   applications: {
-    order: "CASE status WHEN 'offer' THEN 0 WHEN 'interview' THEN 1 WHEN 'applied' THEN 2 WHEN 'preparing' THEN 3 WHEN 'planned' THEN 4 ELSE 5 END, CASE WHEN deadline IS NULL OR deadline = '' THEN 1 ELSE 0 END, deadline ASC, id DESC",
-    search: ['position', 'institute', 'country', 'contact', 'notes', 'funding'],
+    order: "CASE status WHEN 'offer' THEN 0 WHEN 'interview' THEN 1 WHEN 'review' THEN 2 WHEN 'applied' THEN 3 WHEN 'preparing' THEN 4 WHEN 'planned' THEN 5 ELSE 6 END, CASE WHEN deadline IS NULL OR deadline = '' THEN 1 ELSE 0 END, deadline ASC, id DESC",
+    search: ['position', 'institute', 'country', 'region', 'contact', 'ref', 'source', 'notes', 'funding'],
     fields: {
       position: { type: 'text', required: true },
       institute: { type: 'text' },
       country: { type: 'text' },
+      region: { type: 'text' },
       contact: { type: 'text' },
+      ref: { type: 'text' }, // reference or application number
+      source: { type: 'text' }, // where it was found or is tracked
       funding: { type: 'text' },
       deadline: { type: 'date' },
+      deadline_text: { type: 'text' }, // a deadline that is not an exact day: "Dec 2026", "Rolling"
       applied_on: { type: 'date' },
-      status: { type: 'choice', options: ['planned', 'preparing', 'applied', 'interview', 'offer', 'accepted', 'rejected', 'withdrawn'], default: 'planned' },
+      status_text: { type: 'text' }, // the status in the owner's own words
+      status: { type: 'choice', options: ['planned', 'preparing', 'applied', 'review', 'interview', 'offer', 'accepted', 'rejected', 'withdrawn'], default: 'planned' },
       link: { type: 'url' },
       documents: { type: 'text' },
       next_step: { type: 'text' },

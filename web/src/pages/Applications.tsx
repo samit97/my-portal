@@ -13,7 +13,7 @@ function Board({ rows, open, reload }: { rows: any[]; open: (r: any) => void; re
     const r = rows.find((x) => String(x.id) === id);
     if (!r || r.status === status) return;
     const body: any = { status };
-    if (status === 'applied' && !r.applied_on) body.applied_on = new Date().toISOString().slice(0, 10);
+    if (['applied', 'review'].includes(status) && ['planned', 'preparing'].includes(r.status) && !r.applied_on) body.applied_on = new Date().toISOString().slice(0, 10);
     try { await patch(`/k/applications/${id}`, body); toast(`Moved to ${APP_STATUSES.find((s) => s.value === status)?.label}`); reload(); } catch (e: any) { toast(e.message, true); }
   };
   return (
@@ -27,8 +27,10 @@ function Board({ rows, open, reload }: { rows: any[]; open: (r: any) => void; re
           {items.map((r) => <div key={r.id} className="kcard" draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', String(r.id))} onClick={() => open(r)}>
             <span className="t">{r.position}</span>
             {(r.institute || r.country) && <span className="muted small">{[r.institute, r.country].filter(Boolean).join(', ')}</span>}
+            {r.status_text && <span className="small"><b>{r.status_text}</b></span>}
             <span className="row small" style={{ gap: 8 }}>
               {r.deadline && <span className={['planned', 'preparing'].includes(r.status) ? dueClass(r.deadline) : 'muted'}>⏰ {['planned', 'preparing'].includes(r.status) ? whenLabel(r.deadline) : niceDate(r.deadline)}</span>}
+              {!r.deadline && r.deadline_text && <span className="muted">⏰ {r.deadline_text}</span>}
               {r.applied_on && <span className="muted">📨 {niceDate(r.applied_on)}</span>}
               {r.link && <a href={r.link} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>🔗</a>}
             </span>

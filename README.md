@@ -9,6 +9,11 @@ cards, dark mode, phone-friendly) but with **one login only**: no admin, PI, stu
 - **Your own PC with Docker:** [LOCAL-INSTALL.md](LOCAL-INSTALL.md).
 - **A cloud server (Oracle):** [ORACLE-DEPLOYMENT.md](ORACLE-DEPLOYMENT.md).
 
+## What is new in v3
+
+* The Applications table, form, import and export use the columns of a typical application spreadsheet (see below). Entries you already have stay as they are.
+* Fixed: the Docker image of the previous download did not build ("Could not resolve ... kinds.js"). It builds again.
+
 ## Tabs
 
 | Tab | What it does |
@@ -16,7 +21,7 @@ cards, dark mode, phone-friendly) but with **one login only**: no admin, PI, stu
 | 🏠 Home | Greeting, 5 tiles (applications, tasks, note streak, reading, papers), *Coming up* (next 30 days of tasks, application deadlines, meetings, paper and goal dates), quick note for today, application pipeline, to-do with tick boxes, goal rings, 12-week activity strip, recent progress, next meetings, reading now. |
 | 📓 Daily notes | One page per day, saves as you type; week strip, any date, mood, tags, search, export. |
 | ✅ Reminders & tasks | Due dates, priority, category (application / research / writing / admin / personal); quick add; overdue in red; badge in the menu. |
-| 🧳 Applications | Position, institute, country, PI/contact, fellowship, deadline, applied on, status (planned → preparing → applied → interview → offer → accepted / not selected / withdrawn), link, documents, next step, notes. **Board** (drag between stages) or **table**. **Import** your Excel/CSV (columns recognised by name, matched by position + institute so re-importing updates), **export** to Excel/CSV, a button to **your own Excel/Google Sheet**, and optional **daily sync** from a sheet published as CSV. |
+| 🧳 Applications | Institution, position / fellowship, country, region, deadline, date submitted / updated, status, ref. / app ID, contact / PI, source, action / notes (plus next step, link, funding, documents). Stages: planned → preparing → submitted → under review → interview → offer → accepted / not selected / withdrawn, with an optional status in your own words and deadlines such as "Dec 2026" or "Rolling". **Board** (drag between stages) or **table** (click a heading to sort). **Import** your Excel/CSV as it is (title rows skipped, preview first, matched by position + institution and ref., so re-importing updates), **export** to Excel/CSV in the same column order, a button to **your own Excel/Google Sheet**, and optional **daily sync** from a sheet published as CSV. |
 | 🔬 Research progress | Dated entries per project: what happened, status (on track / milestone / blocked / done), hours, next steps. |
 | 📚 Reading list | To read / reading / done, priority stars, tags, link, notes; import/export. |
 | 🤝 Meetings | Date, time, with whom, place or video link, agenda, notes, action items. |

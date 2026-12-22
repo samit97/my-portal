@@ -159,6 +159,8 @@ export function RecordModal({ kind, record, onClose, onSaved, onDeleted }: {
 
   const set = (n: string, v: unknown) => {
     const next = { ...formRef.current, [n]: v };
+    if (kind === 'applications' && n === 'status') next.status_text = '';
+    if (kind === 'applications' && n === 'deadline' && v) next.deadline_text = '';
     formRef.current = next; setForm(next);
     dirty.current = true; setState('editing');
     window.clearTimeout(timer.current);

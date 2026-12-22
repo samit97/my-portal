@@ -172,6 +172,18 @@ table.list td.title-cell { font-weight: 600; max-width: 420px; }
 table.list td.title-cell .sub { display: block; font-weight: 400; font-size: 12.5px; color: var(--muted); }
 tr.is-done td { opacity: .55; } tr.is-done td.title-cell { text-decoration: line-through; }
 
+/* applications: same columns and look as the owner's spreadsheet */
+.page:has(.app-table) { max-width: 1760px; }
+.app-table { overflow-x: auto; }
+.app-table table.list { min-width: 1420px; font-size: 13px; }
+.app-table table.list th { background: #1f4e79; color: #fff; text-transform: none; letter-spacing: 0; font-size: 13px; padding: 0; white-space: normal; border-right: 1px solid #ffffff2e; }
+.app-table th button { all: unset; box-sizing: border-box; width: 100%; padding: 9px 8px; text-align: center; font-weight: 700; cursor: pointer; } .app-table th button:focus-visible { outline: 2px solid #ffd479; outline-offset: -3px; } .app-table th small { font-size: 10px; opacity: .75; }
+.app-table table.list td { padding: 8px 9px; text-align: center; border-right: 1px solid var(--line); overflow-wrap: break-word; }
+.app-table table.list td.c-institute, .app-table table.list td.c-position, .app-table table.list td.c-notes { text-align: left; }
+.app-table table.list td.c-position { font-weight: 600; } .app-table .c-institute { width: 170px; } .app-table .c-position { width: 230px; } .app-table .c-notes { width: 260px; } .app-table td.c-deadline, .app-table td.c-applied_on { white-space: nowrap; }
+.app-table td.c-ref { min-width: 100px; } .app-table td.c-status { min-width: 200px; } .app-table td.c-status .pill { background: none !important; color: inherit !important; font-size: 13px; padding: 0; white-space: normal; }
+.app-notes { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
 /* phone cards (replace table) */
 .cards-list { display: none; gap: 10px; }
 .rec-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; display: grid; gap: 6px; box-shadow: var(--shadow); cursor: pointer; }

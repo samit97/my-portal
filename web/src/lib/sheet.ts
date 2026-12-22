@@ -6,7 +6,10 @@
 
 export type Rows = string[][];
 
-export async function readSheet(file: File): Promise<Rows> {
+export interface Sheet { name: string; rows: Rows }
+
+/** Every sheet of the workbook that holds something; a CSV file is one sheet. */
+export async function readWorkbook(file: File): Promise<Sheet[]> {
   const name = file.name.toLowerCase();
   if (name.endsWith('.xls')) throw new Error('This is an old .xls file. In Excel choose File › Save As › Excel Workbook (.xlsx) or CSV, then pick that file.');
   const buf = new Uint8Array(await file.arrayBuffer());
@@ -14,8 +17,11 @@ export async function readSheet(file: File): Promise<Rows> {
   if (buf[0] === 0x50 && buf[1] === 0x4b) return readXlsx(buf);
   let text = new TextDecoder('utf-8').decode(buf);
   if (text.includes('�')) text = new TextDecoder('windows-1252').decode(buf);
-  return parseCsv(text.replace(/^﻿/, ''));
+  return [{ name: file.name, rows: parseCsv(text.replace(/^﻿/, '')) }];
 }
+
+/** The first sheet only. */
+export async function readSheet(file: File): Promise<Rows> { return (await readWorkbook(file))[0]?.rows ?? []; }
 
 /** CSV with quotes ("a, b"), doubled quotes, and new lines inside quotes; also semicolon- or tab-separated files. */
 export function parseCsv(text: string): Rows {
@@ -82,20 +88,22 @@ const colIndex = (ref: string) => { let n = 0; for (const ch of ref.replace(/\d+
 /** Excel stores dates as day numbers since 1899-12-30. */
 const excelDay = (v: number) => new Date(Math.round((v - 25569) * 86400_000)).toISOString().slice(0, 10);
 
-async function readXlsx(buf: Uint8Array): Promise<Rows> {
+const excelMonth = (v: number) => new Date(Math.round((v - 25569) * 86400_000)).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).replace('Sept', 'Sep');
+
+async function readXlsx(buf: Uint8Array): Promise<Sheet[]> {
   const files = await unzip(buf, (n) => n === 'xl/workbook.xml' || n === 'xl/_rels/workbook.xml.rels' || n === 'xl/sharedStrings.xml' || n === 'xl/styles.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
   const xml = (s: string | undefined) => (s ? new DOMParser().parseFromString(s, 'application/xml') : null);
   const tag = (d: Document | Element | null, t: string) => (d ? Array.from(d.getElementsByTagNameNS('*', t)) : []);
-  // The first sheet in the workbook's own order.
-  let sheetPath = '';
+  // The sheets in the workbook's own order.
   const wb = xml(files.get('xl/workbook.xml'));
-  const rels = xml(files.get('xl/_rels/workbook.xml.rels'));
-  const firstSheet = tag(wb, 'sheet')[0];
-  const rid = firstSheet?.getAttribute('r:id') ?? firstSheet?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
-  const target = tag(rels, 'Relationship').find((r) => r.getAttribute('Id') === rid)?.getAttribute('Target');
-  if (target) sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`;
-  if (!files.has(sheetPath)) sheetPath = [...files.keys()].filter((k) => k.startsWith('xl/worksheets/')).sort()[0] ?? '';
-  if (!sheetPath) throw new Error('No sheet found in this workbook.');
+  const rels = tag(xml(files.get('xl/_rels/workbook.xml.rels')), 'Relationship');
+  const sheets = tag(wb, 'sheet').map((sh) => {
+    const rid = sh.getAttribute('r:id') ?? sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    const target = rels.find((r) => r.getAttribute('Id') === rid)?.getAttribute('Target') ?? '';
+    return { name: sh.getAttribute('name') ?? '', path: target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`, hidden: !!sh.getAttribute('state') && sh.getAttribute('state') !== 'visible' };
+  }).filter((sh) => files.has(sh.path) && !sh.hidden);
+  if (!sheets.length) for (const path of [...files.keys()].filter((k) => k.startsWith('xl/worksheets/')).sort()) sheets.push({ name: path.replace(/^.*\/|\.xml$/g, ''), path, hidden: false });
+  if (!sheets.length) throw new Error('No sheet found in this workbook.');
 
   const shared = tag(xml(files.get('xl/sharedStrings.xml')), 'si').map((si) => tag(si, 't').map((t) => t.textContent ?? '').join(''));
   // Number formats that are dates, so date cells come out as YYYY-MM-DD.
@@ -103,27 +111,35 @@ async function readXlsx(buf: Uint8Array): Promise<Rows> {
   const custom = new Map(tag(styles, 'numFmt').map((f) => [Number(f.getAttribute('numFmtId')), f.getAttribute('formatCode') ?? '']));
   const isDateFmt = (id: number) => (id >= 14 && id <= 22) || (id >= 45 && id <= 47) || /[dy]/i.test((custom.get(id) ?? '').replace(/\[[^\]]*\]|"[^"]*"/g, ''));
   const cellXfs = tag(styles, 'cellXfs')[0];
+  // "Dec 2026" typed in Excel is stored as 1 December with a month-and-year format: keep it as a month, not as that day.
+  const isMonthFmt = (id: number) => { const f = (custom.get(id) ?? '').replace(/\[[^\]]*\]|"[^"]*"/g, ''); return id === 17 || (isDateFmt(id) && /m/i.test(f) && /y/i.test(f) && !/d/i.test(f)); };
+  const xfMonth = cellXfs ? tag(cellXfs, 'xf').map((x) => isMonthFmt(Number(x.getAttribute('numFmtId') ?? 0))) : [];
   const xfDate = cellXfs ? tag(cellXfs, 'xf').map((x) => isDateFmt(Number(x.getAttribute('numFmtId') ?? 0))) : [];
 
-  const sheet = xml(files.get(sheetPath));
-  const rows: Rows = [];
-  for (const r of tag(sheet, 'row')) {
-    const row: string[] = [];
-    for (const c of tag(r, 'c')) {
-      const ref = c.getAttribute('r');
-      const at = ref ? colIndex(ref) : row.length;
-      const t = c.getAttribute('t');
-      const v = tag(c, 'v')[0]?.textContent ?? '';
-      let val = '';
-      if (t === 's') val = shared[Number(v)] ?? '';
-      else if (t === 'inlineStr') val = tag(c, 't').map((x) => x.textContent ?? '').join('');
-      else if (t === 'b') val = v === '1' ? 'TRUE' : 'FALSE';
-      else if (v !== '' && xfDate[Number(c.getAttribute('s') ?? 0)] && !Number.isNaN(Number(v))) val = excelDay(Number(v));
-      else val = v;
-      while (row.length < at) row.push('');
-      row[at] = val.trim();
+  const read = (path: string): Rows => {
+    const sheet = xml(files.get(path));
+    const rows: Rows = [];
+    for (const r of tag(sheet, 'row')) {
+      const row: string[] = [];
+      for (const c of tag(r, 'c')) {
+        const ref = c.getAttribute('r');
+        const at = ref ? colIndex(ref) : row.length;
+        const t = c.getAttribute('t');
+        const v = tag(c, 'v')[0]?.textContent ?? '';
+        let val = '';
+        if (t === 's') val = shared[Number(v)] ?? '';
+        else if (t === 'inlineStr') val = tag(c, 't').map((x) => x.textContent ?? '').join('');
+        else if (t === 'b') val = v === '1' ? 'TRUE' : 'FALSE';
+        else if (v !== '' && xfMonth[Number(c.getAttribute('s') ?? 0)] && !Number.isNaN(Number(v))) val = excelMonth(Number(v));
+        else if (v !== '' && xfDate[Number(c.getAttribute('s') ?? 0)] && !Number.isNaN(Number(v))) val = excelDay(Number(v));
+        else val = v;
+        while (row.length < at) row.push('');
+        row[at] = val.trim();
+      }
+      rows.push(row);
     }
-    rows.push(row);
-  }
-  return rows.filter((r) => r.some((x) => x !== ''));
+    return rows.filter((r) => r.some((x) => x !== ''));
+  };
+  const all = sheets.map((sh) => ({ name: sh.name, rows: read(sh.path) }));
+  return all.filter((x) => x.rows.length).length ? all.filter((x) => x.rows.length) : all.slice(0, 1);
 }

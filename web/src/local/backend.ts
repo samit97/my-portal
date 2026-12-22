@@ -6,7 +6,7 @@
 // @ts-ignore shared plain-JS modules
 import { KINDS, clean } from '../../../server/src/kinds.js';
 // @ts-ignore
-import { parseCsv, mapRows } from '../../../server/src/sheets.js';
+import { parseCsv, mapRows, RowMatcher, settleDeadline } from '../../../server/src/sheets.js';
 import * as vault from './vault';
 import * as sync from './sync';
 
@@ -37,7 +37,7 @@ const ORDER: Record<string, Key[]> = {
   tasks: [[(r) => (r.done ? 1 : 0), 1], [(r) => (empty(r.due) ? 1 : 0), 1], [(r) => r.due ?? '', 1], [(r) => rank(['high', 'normal'])(r.priority), 1], [(r) => r.id, -1]],
   papers: [[(r) => (r.status === 'published' ? 1 : 0), 1], [(r) => r.year ?? -1, -1], [(r) => r.id, -1]],
   goals: [[(r) => rank(['active', 'done'])(r.status), 1], [(r) => rank(['6-month', '1-year'])(r.horizon), 1], [(r) => r.target_date ?? '', 1], [(r) => r.id, 1]],
-  applications: [[(r) => rank(['offer', 'interview', 'applied', 'preparing', 'planned'])(r.status), 1], [(r) => (empty(r.deadline) ? 1 : 0), 1], [(r) => r.deadline ?? '', 1], [(r) => r.id, -1]],
+  applications: [[(r) => rank(['offer', 'interview', 'review', 'applied', 'preparing', 'planned'])(r.status), 1], [(r) => (empty(r.deadline) ? 1 : 0), 1], [(r) => r.deadline ?? '', 1], [(r) => r.id, -1]],
   reports: [[(r) => r.month, -1]],
 };
 const sorted = (kind: string, list: Rec[]) => [...list].sort((a, b) => { for (const [f, dir] of ORDER[kind]) { const x = f(a), y = f(b); if (x < y) return -dir; if (x > y) return dir; } return 0; });
@@ -47,6 +47,11 @@ function sideEffects(kind: string, data: Rec, before: Rec | null) {
   if (kind === 'tasks' && 'done' in data) data.done_at = data.done ? (before?.done ? before.done_at : t) : null;
   if (kind === 'reading' && data.status === 'done' && !data.finished_on && before?.status !== 'done') data.finished_on = t;
   if (kind === 'goals' && data.status === 'done' && !('progress' in data)) data.progress = 100;
+  if (kind === 'applications') {
+    if (data.deadline) data.deadline_text = null;
+    // A new stage replaces the owner's words for the old one, unless new words came with it.
+    if (before && data.status && data.status !== before.status && !('status_text' in data)) data.status_text = null;
+  }
 }
 function insert(kind: string, data: Rec) { const r = { id: newId(), created_at: sqlNow(), updated_at: nowIso(), ...data }; rows(kind).push(r); vault.touch(); return r; }
 function update(kind: string, id: number, data: Rec) { const r = rows(kind).find((x) => x.id === id); if (!r) throw err(404, 'Not found.'); Object.assign(r, data, { updated_at: nowIso() }); vault.touch(); return r; }
@@ -77,21 +82,25 @@ function createRec(kind: string, body: Rec) {
   return boolOut(kind, insert(kind, data));
 }
 function importRows(kind: string, sheet: string[][], mode: string) {
-  const { records, columns, skipped } = mapRows(kind, sheet);
-  let added = 0, updated = 0; const problems: string[] = [];
-  const keyOf = kind === 'applications' ? (r: Rec) => `${(r.position || '').toLowerCase()}|${(r.institute || '').toLowerCase()}`
-    : kind === 'reading' || kind === 'papers' ? (r: Rec) => (r.title || '').toLowerCase() : null;
-  if (mode === 'replace') for (const r of [...rows(kind)]) remove(kind, r.id);
-  const existing = new Map<string, number>();
-  if (keyOf) for (const r of rows(kind)) existing.set(keyOf(r), r.id);
-  records.forEach((rec: Rec, i: number) => {
+  const { records, remarks, columns, skipped } = mapRows(kind, sheet);
+  if (!records.length) throw err(400, 'No rows found below the column names.');
+  let added = 0, updated = 0;
+  const problems: string[] = [];
+  const about = { columns, skipped, remarks: remarks.slice(0, 20), remarkCount: remarks.length, total: records.length };
+  const need = Object.entries<any>(KINDS[kind].fields).filter(([, f]) => f.required).map(([n]) => n);
+  if (need.some((n) => !(n in columns))) throw err(400, `No column for “${need.find((n) => !(n in columns))}” found. A row near the top must hold the column names.`);
+  if (mode === 'preview') return { ...about, added, updated, problems, problemCount: 0, sample: records.slice(0, 5) };
+  // Read every row first, so that nothing is deleted when the sheet turns out to be unusable.
+  if (mode === 'replace') { records.forEach((r: Rec) => { try { clean(kind, r); added++; } catch { /* counted below */ } }); if (!added) throw err(400, 'No row of this sheet can be used, so nothing was changed.'); added = 0; for (const r of [...rows(kind)]) remove(kind, r.id); }
+  const have = new RowMatcher(kind, rows(kind));
+  records.forEach((rec0: Rec) => {
     try {
-      const id = keyOf ? existing.get(keyOf(rec)) : undefined;
-      if (id) { const d = cleanOrThrow(kind, rec, true); sideEffects(kind, d, null); update(kind, id, d); updated++; }
-      else { const d = cleanOrThrow(kind, rec); sideEffects(kind, d, null); const r = insert(kind, d); if (keyOf) existing.set(keyOf(rec), r.id); added++; }
-    } catch (e: any) { problems.push(`Row ${i + 2}: ${e.message}`); }
+      const old = have.take(rec0); const rec = settleDeadline(rec0, old);
+      if (old) { const d = cleanOrThrow(kind, rec, true); sideEffects(kind, d, null); update(kind, old.id, d); updated++; }
+      else { const d = cleanOrThrow(kind, rec); sideEffects(kind, d, null); have.add(insert(kind, d)); added++; }
+    } catch (e: any) { problems.push(`${rec0.position || rec0.title || rec0.institute || 'A row'}: ${e.message}`); }
   });
-  return { added, updated, columns, skipped, problems: problems.slice(0, 20), problemCount: problems.length };
+  return { ...about, added, updated, problems: problems.slice(0, 20), problemCount: problems.length };
 }
 
 // ---------------------------------------------------------------- dashboard + report (same shape as the server's)
@@ -147,9 +156,9 @@ function dashboard() {
     },
     applications: {
       byStatus: appsByStatus,
-      active: ['planned', 'preparing', 'applied', 'interview', 'offer'].reduce((s, k) => s + (appsByStatus[k] || 0), 0),
+      active: ['planned', 'preparing', 'applied', 'review', 'interview', 'offer'].reduce((s, k) => s + (appsByStatus[k] || 0), 0),
       due: R('applications').filter((r) => r.deadline >= t && ['planned', 'preparing'].includes(r.status)).sort((a, b) => a.deadline.localeCompare(b.deadline)).slice(0, 5),
-      waiting: [...R('applications').filter((r) => ['applied', 'interview', 'offer'].includes(r.status))].sort((a, b) => rank(['offer', 'interview'])(a.status) - rank(['offer', 'interview'])(b.status) || (b.applied_on || '').localeCompare(a.applied_on || '')).slice(0, 5),
+      waiting: [...R('applications').filter((r) => ['applied', 'review', 'interview', 'offer'].includes(r.status))].sort((a, b) => rank(['offer', 'interview'])(a.status) - rank(['offer', 'interview'])(b.status) || (b.applied_on || '').localeCompare(a.applied_on || '')).slice(0, 5),
     },
     papers: { byStatus: count(R('papers'), 'status'), total: R('papers').length, inPipeline: R('papers').filter((r) => ['drafting', 'submitted', 'under-review', 'revision', 'accepted'].includes(r.status)).length },
     goals: sorted('goals', R('goals').filter((r) => r.status === 'active')).slice(0, 6),
@@ -278,7 +287,7 @@ export async function handle(method: string, fullPath: string, body: any): Promi
   if (p[0] === 'import') {
     const kind = kindOf(p[1]);
     if (!Array.isArray(body?.rows) || body.rows.length < 2) throw err(400, 'The sheet needs a header row and at least one data row.');
-    return importRows(kind, body.rows.map((r: any[]) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : [])), body.mode === 'replace' ? 'replace' : 'merge');
+    return importRows(kind, body.rows.map((r: any[]) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : [])), ['replace', 'preview'].includes(body.mode) ? body.mode : 'merge');
   }
   if (p[0] === 'applications' && p[1] === 'sync') return method === 'POST' ? syncSheet() : setting('apps.last_sync', null);
   if (p[0] === 'settings' && p[1] === 'profile') {

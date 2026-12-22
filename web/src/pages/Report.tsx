@@ -18,7 +18,7 @@ function draftHighlights(r: any) {
   const out: string[] = [];
   for (const p of r.progress.filter((x: any) => ['milestone', 'done'].includes(x.status))) out.push(`- ${p.title}${p.project ? ` (${p.project})` : ''}`);
   for (const p of r.papers.filter((x: any) => ['submitted', 'accepted', 'published'].includes(x.status))) out.push(`- Paper ${optionLabel('papers', 'status', p.status).replace(/^\S+\s/, '').toLowerCase()}: ${p.title}`);
-  for (const a of r.applications.filter((x: any) => ['applied', 'interview', 'offer', 'accepted'].includes(x.status))) out.push(`- Application ${a.status === 'applied' ? 'sent' : a.status}: ${a.position}${a.institute ? `, ${a.institute}` : ''}`);
+  for (const a of r.applications.filter((x: any) => ['applied', 'review', 'interview', 'offer', 'accepted'].includes(x.status))) out.push(`- Application ${['applied', 'review'].includes(a.status) ? 'sent' : a.status}: ${a.position}${a.institute ? `, ${a.institute}` : ''}`);
   if (r.reading.length) out.push(`- Read ${r.reading.length} paper${r.reading.length > 1 ? 's' : ''}`);
   return out.join('\n');
 }

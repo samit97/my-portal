@@ -6,6 +6,8 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+# the browser edition shares these two files with the server
+COPY server/src/kinds.js server/src/sheets.js /server/src/
 RUN npm run build
 
 # 2) server dependencies (better-sqlite3 uses a prebuilt binary; build tools are only a fallback)

@@ -3,7 +3,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { db, getSetting, setSetting, audit } from './db.js';
 import { KINDS, clean } from './kinds.js';
-import { parseCsv, mapRows } from './sheets.js';
+import { parseCsv, mapRows, RowMatcher, settleDeadline } from './sheets.js';
 import { account } from './auth.js';
 
 export const api = express.Router();
@@ -66,6 +66,11 @@ function sideEffects(kind, data, before) {
   if (kind === 'tasks' && 'done' in data) data.done_at = data.done ? (before?.done ? before.done_at : today()) : null;
   if (kind === 'reading' && data.status === 'done' && !data.finished_on && before?.status !== 'done') data.finished_on = today();
   if (kind === 'goals' && data.status === 'done' && !('progress' in data)) data.progress = 100;
+  if (kind === 'applications') {
+    if (data.deadline) data.deadline_text = null;
+    // A new stage replaces the owner's words for the old one, unless new words came with it.
+    if (before && data.status && data.status !== before.status && !('status_text' in data)) data.status_text = null;
+  }
 }
 
 api.post('/k/:kind', (req, res) => {
@@ -100,25 +105,28 @@ api.delete('/k/:kind/:id', (req, res) => {
 
 // ---------------------------------------------------------------- import (Excel/CSV rows, already read in the browser)
 function importRows(kind, rows, mode) {
-  const { records, columns, skipped } = mapRows(kind, rows);
+  const { records, remarks, columns, skipped } = mapRows(kind, rows);
+  if (!records.length) throw httpError(400, 'No rows found below the column names.');
   let added = 0, updated = 0;
   const problems = [];
-  const keyOf = kind === 'applications' ? (r) => `${(r.position || '').toLowerCase()}|${(r.institute || '').toLowerCase()}`
-    : kind === 'reading' || kind === 'papers' ? (r) => (r.title || '').toLowerCase() : null;
+  const about = { columns, skipped, remarks: remarks.slice(0, 20), remarkCount: remarks.length, total: records.length };
+  const need = Object.entries(KINDS[kind].fields).filter(([, f]) => f.required).map(([n]) => n);
+  if (need.some((n) => !(n in columns))) throw httpError(400, `No column for “${need.find((n) => !(n in columns))}” found. A row near the top must hold the column names.`);
+  if (mode === 'preview') return { ...about, added, updated, problems, problemCount: 0, sample: records.slice(0, 5) };
   const tx = db.transaction(() => {
     if (mode === 'replace') db.prepare(`DELETE FROM "${kind}"`).run();
-    const existing = new Map();
-    if (keyOf) for (const r of db.prepare(`SELECT * FROM "${kind}"`).all()) existing.set(keyOf(r), r.id);
-    records.forEach((rec, i) => {
+    const have = new RowMatcher(kind, db.prepare(`SELECT * FROM "${kind}"`).all());
+    for (const rec0 of records) {
       try {
-        const id = keyOf ? existing.get(keyOf(rec)) : undefined;
-        if (id) { const data = clean(kind, rec, true); sideEffects(kind, data, null); update(kind, id, data); updated++; }
-        else { const data = clean(kind, rec); sideEffects(kind, data, null); const nid = insert(kind, data); if (keyOf) existing.set(keyOf(rec), nid); added++; }
-      } catch (e) { problems.push(`Row ${i + 2}: ${e.message}`); }
-    });
+        const old = have.take(rec0); const rec = settleDeadline(rec0, old);
+        if (old) { const data = clean(kind, rec, true); sideEffects(kind, data, null); update(kind, old.id, data); updated++; }
+        else { const data = clean(kind, rec); sideEffects(kind, data, null); have.add({ ...data, id: insert(kind, data) }); added++; }
+      } catch (e) { problems.push(`${rec0.position || rec0.title || rec0.institute || 'A row'}: ${e.message}`); }
+    }
+    if (mode === 'replace' && !added) throw httpError(400, 'No row of this sheet can be used, so nothing was changed.'); // undoes the delete
   });
   tx();
-  return { added, updated, columns, skipped, problems: problems.slice(0, 20), problemCount: problems.length };
+  return { ...about, added, updated, problems: problems.slice(0, 20), problemCount: problems.length };
 }
 
 api.post('/import/:kind', (req, res) => {
@@ -126,8 +134,8 @@ api.post('/import/:kind', (req, res) => {
   const rows = req.body?.rows;
   if (!Array.isArray(rows) || rows.length < 2) throw httpError(400, 'The sheet needs a header row and at least one data row.');
   if (rows.length > 5001) throw httpError(400, 'At most 5000 rows at a time.');
-  const result = importRows(kind, rows.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : [])), req.body?.mode === 'replace' ? 'replace' : 'merge');
-  audit(`import.${kind}`, req.ip, `${result.added} added, ${result.updated} updated`);
+  const result = importRows(kind, rows.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : [])), ['replace', 'preview'].includes(req.body?.mode) ? req.body.mode : 'merge');
+  if (req.body?.mode !== 'preview') audit(`import.${kind}`, req.ip, `${result.added} added, ${result.updated} updated`);
   res.json(result);
 });
 
@@ -244,9 +252,9 @@ api.get('/dashboard', (req, res) => {
     },
     applications: {
       byStatus: appsByStatus,
-      active: ['planned', 'preparing', 'applied', 'interview', 'offer'].reduce((s, k) => s + (appsByStatus[k] || 0), 0),
+      active: ['planned', 'preparing', 'applied', 'review', 'interview', 'offer'].reduce((s, k) => s + (appsByStatus[k] || 0), 0),
       due: all("SELECT id, position, institute, deadline, status, link FROM applications WHERE deadline >= ? AND status IN ('planned','preparing') ORDER BY deadline LIMIT 5", t),
-      waiting: all("SELECT id, position, institute, applied_on, status FROM applications WHERE status IN ('applied','interview','offer') ORDER BY CASE status WHEN 'offer' THEN 0 WHEN 'interview' THEN 1 ELSE 2 END, applied_on DESC LIMIT 5"),
+      waiting: all("SELECT id, position, institute, applied_on, status FROM applications WHERE status IN ('applied','review','interview','offer') ORDER BY CASE status WHEN 'offer' THEN 0 WHEN 'interview' THEN 1 ELSE 2 END, applied_on DESC LIMIT 5"),
     },
     papers: { byStatus: papersByStatus, total: one('SELECT COUNT(*) n FROM papers').n, inPipeline: one("SELECT COUNT(*) n FROM papers WHERE status IN ('drafting','submitted','under-review','revision','accepted')").n },
     goals: all("SELECT id, title, horizon, area, progress, target_date, status FROM goals WHERE status = 'active' ORDER BY CASE horizon WHEN '6-month' THEN 0 WHEN '1-year' THEN 1 ELSE 2 END, target_date LIMIT 6"),
