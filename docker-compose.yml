@@ -1,0 +1,40 @@
+# My Research Portal
+#   portal = the app (web + API + SQLite database in the "portal-data" volume)
+#   caddy  = HTTPS front door: gets and renews a free Let's Encrypt certificate for DOMAIN
+services:
+  portal:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATA_DIR: /data
+    volumes:
+      - portal-data:/data
+    expose:
+      - "3000"
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - portal
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  portal-data:
+  caddy-data:
+  caddy-config:

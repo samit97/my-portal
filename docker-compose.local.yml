@@ -1,0 +1,19 @@
+# Run the portal on your own computer only (no domain, no HTTPS):
+#   docker compose -f docker-compose.local.yml up -d --build
+# then open http://localhost:8080 . Only this computer can reach it (bound to 127.0.0.1).
+services:
+  portal:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+      TZ: ${TZ:-Asia/Kolkata}
+      COOKIE_SECURE: "false"
+      PORTAL_DEV: "1"
+    volumes:
+      - portal-data:/data
+    ports:
+      - "127.0.0.1:8080:3000"
+
+volumes:
+  portal-data:

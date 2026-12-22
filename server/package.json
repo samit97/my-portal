@@ -1,0 +1,19 @@
+{
+  "name": "my-portal-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal research & career portal (single user) - API server",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "PORTAL_DEV=1 node --watch src/index.js",
+    "cli": "node src/cli.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "11.8.1",
+    "cookie-parser": "1.4.7",
+    "express": "5.1.0",
+    "helmet": "7.2.0",
+    "qrcode": "1.5.4"
+  }
+}
